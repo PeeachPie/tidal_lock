@@ -13,6 +13,7 @@
 #include "constants.hpp"
 #include "particle.hpp"
 #include "elastic_solids.hpp"
+#include "collisions.hpp"
 #include "liquid.hpp"
 #include "gravity.hpp"
 
@@ -20,6 +21,7 @@ struct ModelSettings {
     LiquidsSettings liquids_settings;
     ElasticSolidsSettings elastic_solids_settings;
     GravitySettings gravity_settings;
+    bool handle_collisions;
 
     double time_step;
 
@@ -34,8 +36,8 @@ private:
     LiquidsSolver liquids_solver;
     ElasticSolidsSolver elastic_solids_solver;
     GravitySolver gravity_solver;
-
-    // TODO: CollisionsSolver
+    CollisionsSolver collisions_solver;
+    bool handle_collisions_;
 
     double time_step_;
 
@@ -74,8 +76,8 @@ private:
     void _add_particle(Particle particle);
     void _add_water_to_planet(const Planet& planet, double m, double h, double d);
 
-    void _planets_next_step(const std::map<std::string, glm::dvec2> &forces);
-    void _particles_next_step(const std::vector<glm::dvec2> &forces);
+    std::map<std::string, Planet> _planets_next_step(const std::map<std::string, glm::dvec2> &forces);
+    std::vector<Particle> _particles_next_step(const std::vector<glm::dvec2> &forces);
 
     glm::dvec2 _get_barycenter();
     std::pair<double, double> _get_angular_velocity(glm::dvec2 satellite_bc, std::string planet_name);

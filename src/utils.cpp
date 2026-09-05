@@ -104,10 +104,8 @@ void svd(const glm::dmat2& A, glm::dmat2& U, glm::dmat2& D, glm::dmat2& V) {
 
 glm::dmat2 extract_rotation(const glm::dmat2& A) {
     glm::dmat2 U, D, V;
+    
     svd(A, U, D, V);
-
-    assert(glm::determinant(U * glm::transpose(V)) > 0);
-    // std::cout << "det A=" << glm::determinant(A) << " det R=" << glm::determinant(U * glm::transpose(V)) << std::endl;
 
     return U * glm::transpose(V);
 }

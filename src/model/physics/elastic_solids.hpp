@@ -7,8 +7,8 @@
 #include <glm/glm.hpp>
 #include <utility>
 #include <tuple>
-#include "utils.hpp"
 
+#include "utils.hpp"
 #include "constants.hpp"
 #include "neighborhood_search.hpp"
 #include "particle.hpp"
@@ -46,7 +46,7 @@ private:
     void _fix_initial_state(const std::vector<Particle> &p);
 
     double _sph_w_density(double dist);
-    double _sph_w_grad(double dist);
+    glm::dvec2 _sph_w_grad(glm::dvec2 r);
 
     double _sph_calc_particle_density(
         int i, 
@@ -83,7 +83,6 @@ private:
     );
 
     glm::dmat2 _infinitesimal_strain_tensor(glm::dmat2 deformation_grad);
-    glm::dmat2 _green_strain_tensor(glm::dmat2 F); // более точный
     glm::dmat2 _piola_kirchhoff_stress_tensor(glm::dmat2 infinitesimal_strain_tensor);
 
     glm::dmat2 _sph_calc_particle_velocity_gradient(

@@ -15,6 +15,7 @@ add_executable(app
     src/utils.cpp
     src/model/model.cpp
     src/model/neighborhood_search/neighborhood_search.cpp
+    src/model/physics/collisions.cpp
     src/model/physics/elastic_solids.cpp
     src/model/physics/gravity.cpp
     src/model/physics/liquid.cpp

@@ -15,7 +15,7 @@ const double TEMPERATURE_K    = 2000.0;   // коэф давления, необ
 const double VISCOSITY_K      = 1e13 * 6; // коэф диссипативных сил - влияет на скорость приливного захвата
 
 const double SHEAR_MODULUS = 50e9; // сопротивление сдвигам
-const double BULK_MODULUS  = 90e9; // сопротивление измененям объема
+const double BULK_MODULUS  = 90e9; // сопротивление изменениям объема
 
 const double PARTICLE_RADIUS  = 10000; // порог близости частиц для расчета сил гравитации
 const double BARNES_HUT_THETA = 0.5;   // 0.0-1.0 Чем ближе к 0.0, тем дольше, но точнее расчет сил гравитации
@@ -24,6 +24,8 @@ const double TIME_DELTA = 1; // шаг симуляции в секундах
 
 const double SCALE           = MOON_EARTH_DIST / 8; // начальное приближение камеры
 const double SATELLITE_SCALE = 100;                 // увеличение спутника при отрисовке
+
+const bool HANDLE_COLLISIONS = false; // обработка столкновений частиц и планет (для жидкостных приливов)
 
 const bool DEBUG = true; // логирование в консоль и debug_log.csv
 const int STEP = 40;     // минимальный шаг отрисовки в мс
@@ -53,6 +55,7 @@ int main() {
         l_settings,
         e_settings,
         g_settings,
+        HANDLE_COLLISIONS,
         TIME_DELTA,
         SCALE,
         SATELLITE_SCALE,
@@ -71,7 +74,7 @@ int main() {
         glm::dvec2 { NEPTUNE_DESPINA_DIST, 0 },
         DESPINA_RADIUS,
         DESPINA_MASS,
-        glm::dvec2 { 0, calc_orbital_velocity(NEPTUNE_MASS, NEPTUNE_DESPINA_DIST) },
+        glm::dvec2 { 0, calc_orbital_velocity(NEPTUNE_MASS, NEPTUNE_DESPINA_DIST) * 0 },
         glm::dvec2 { 0, 0 },
         -MOON_ANGULAR_VELOCITY * 100  
     };
@@ -101,7 +104,8 @@ int main() {
             cnt++;
         }
 
-        std::cout << "steps in " << std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count() << " ms: " << cnt << '\n';
+        int time = std::chrono::duration_cast<std::chrono::milliseconds>(end - start).count();
+        std::cout << "steps in " << time << " ms: " << cnt << " avg per step ms: " << time / cnt << '\n';
 
         renderer.tick(model.get_frame());
 

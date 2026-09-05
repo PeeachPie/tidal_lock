@@ -26,6 +26,13 @@ double ElasticSolidsSolver::_sph_w_density(double dist) {
     return 4 * pow((1 - (dist * dist) / (p_smoothing_length_ * p_smoothing_length_)), 3) / (PI * p_smoothing_length_ * p_smoothing_length_);
 }
 
+glm::dvec2 ElasticSolidsSolver::_sph_w_grad(glm::dvec2 r) {
+    double dist = glm::length(r);
+    if (dist >= p_smoothing_length_) return { 0, 0 };
+    glm::dvec2 n = r / dist;
+    return -30 * pow(1 * (1 - dist / p_smoothing_length_), 2) / (PI * pow(p_smoothing_length_, 3)) * n;
+}
+
 double ElasticSolidsSolver::_sph_calc_particle_density(
     int i, 
     const std::vector<Particle> &p, 
@@ -62,11 +69,6 @@ void ElasticSolidsSolver::_fix_initial_state(const std::vector<Particle> &p) {
     initial_state_fixed_ = true;
 }
 
-double ElasticSolidsSolver::_sph_w_grad(double dist) {
-    if (dist >= p_smoothing_length_) return 0;
-    return -30 * pow(1 * (1 - dist / p_smoothing_length_), 2) / (PI * pow(p_smoothing_length_, 3));
-}
-
 std::vector<double> ElasticSolidsSolver::_sph_calc_volumes(const std::vector<Particle> &p, const std::vector<double> &density) {
     std::vector<double> volume(density.size());
 
@@ -85,9 +87,8 @@ glm::dmat2 ElasticSolidsSolver::_sph_correction_matrix(int i, const std::vector<
         if (i == j) continue;
 
         glm::dvec2 r = p[i].pos - p[j].pos;
-        glm::dvec2 n = glm::normalize(r);
 
-        correction_matrix += tensor_product(rest_volumes_[j] * (_sph_w_grad(glm::length(r)) * n), -r);
+        correction_matrix += tensor_product(rest_volumes_[j] * _sph_w_grad(r), -r);
     }
 
     return moore_penrose_inverse(correction_matrix);
@@ -102,12 +103,7 @@ ElasticSolidsSolver::_sph_calc_corrected_kernel_gradients(const std::vector<Part
         for (int j: initial_neighborhoods_[i]) {
             if (i == j) corrected_kernel_gradients[i][j] = glm::dvec2(0.0, 0.0);
             else {
-                // TODO: возможно другой градиент
-                // TODO: n вычислять в функции градиента
-                glm::dvec2 r = p[i].pos - p[j].pos;
-                glm::dvec2 n = glm::normalize(r);
-
-                corrected_kernel_gradients[i][j] = L * (_sph_w_grad(glm::length(r)) * n);
+                corrected_kernel_gradients[i][j] = L * _sph_w_grad(p[i].pos - p[j].pos);
             }
         }
     }
@@ -138,10 +134,6 @@ ElasticSolidsSolver::_sph_calc_particle_corotated_deformation_grad(int i, const 
     }
 
     return { F_corotated, R };
-}
-
-glm::dmat2 ElasticSolidsSolver::_green_strain_tensor(glm::dmat2 F) {
-    return 0.5 * (glm::transpose(F) * F - glm::dmat2(1.0));
 }
 
 glm::dmat2 ElasticSolidsSolver::_infinitesimal_strain_tensor(glm::dmat2 deformation_grad) {
@@ -195,8 +187,7 @@ ElasticSolidsSolver::_sph_calc_stress_tensors(const std::vector<Particle> &p) {
         P_elastic[i] = _piola_kirchhoff_stress_tensor(e);
 
         glm::dmat2 L = _sph_calc_particle_velocity_gradient(i, p, Ri);
-        glm::dmat2 E_dot = 0.5 * (glm::transpose(L) * F_corotated + glm::transpose(F_corotated) * L);
-        P_damping[i] = p_eta_damping_ * E_dot;
+        P_damping[i] = p_eta_damping_ * 0.5 * (glm::transpose(L) + L);
 
         R[i] = Ri;
     }

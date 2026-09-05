@@ -64,6 +64,6 @@ private:
     );
 
     double _sph_w_density(double dist);
-    double _sph_w_pressure_grad(double dist);
+    glm::dvec2 _sph_w_pressure_grad(glm::dvec2 r);
     double _sph_w_viscosity_laplacian(double dist);
 };

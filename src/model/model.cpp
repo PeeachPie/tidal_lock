@@ -4,6 +4,8 @@ Model::Model(ModelSettings &settings):
     liquids_solver{settings.liquids_settings},
     elastic_solids_solver{settings.elastic_solids_settings},
     gravity_solver{settings.gravity_settings},
+    collisions_solver{},
+    handle_collisions_(settings.handle_collisions),
     time_step_(settings.time_step), 
     scale_(settings.scale),
     planet_scale_(settings.planet_scale),
@@ -169,7 +171,7 @@ void Model::_add_particle(Particle particle) {
     p_.push_back(particle);
 }
 
-void Model::_planets_next_step(const std::map<std::string, glm::dvec2> &forces) {
+std::map<std::string, Planet> Model::_planets_next_step(const std::map<std::string, glm::dvec2> &forces) {
     std::map<std::string, Planet> new_planets_;
 
     for (auto &pr: planets_) {
@@ -179,20 +181,6 @@ void Model::_planets_next_step(const std::map<std::string, glm::dvec2> &forces) 
 
         glm::dvec2 new_pos = pr.second.pos +  pr.second.v * time_step_ + 0.5 *  pr.second.a * (time_step_ * time_step_);
         glm::dvec2 new_v =  pr.second.v + 0.5 * (pr.second.a + a) * time_step_;
-
-        // TODO: (обработка столкновений частиц и планет) не совсем правда, вынести в CollisionsSolver
-        for (int i = 0; i < p_.size(); i++) {
-            double dist = glm::distance(p_[i].pos, new_pos);
-
-            if (pr.second.r >= dist) {
-                glm::dvec2 n = glm::normalize(pr.second.pos - p_[i].pos);
-
-                p_[i].v = glm::dot(n, new_v) * -n;
-                p_[i].a = a;
-                p_[i].pos = pr.second.pos + pr.second.r * -n;
-                p_[i].pos = p_[i].pos + p_[i].v * time_step_ + 0.5 * p_[i].a * (time_step_ * time_step_);
-            }
-        }
 
         new_planets_[pr.first] = { 
             new_pos, 
@@ -204,10 +192,10 @@ void Model::_planets_next_step(const std::map<std::string, glm::dvec2> &forces) 
         };
     }
 
-    planets_ = new_planets_;
+    return new_planets_;
 }
 
-void Model::_particles_next_step(const std::vector<glm::dvec2> &forces) {
+std::vector<Particle> Model::_particles_next_step(const std::vector<glm::dvec2> &forces) {
     std::vector<Particle> new_p_(p_.size());
 
     #pragma omp parallel for
@@ -217,30 +205,10 @@ void Model::_particles_next_step(const std::vector<glm::dvec2> &forces) {
         glm::dvec2 new_pos = p_[i].pos + p_[i].v * time_step_ + 0.5 * p_[i].a * (time_step_ * time_step_);
         glm::dvec2 new_v = p_[i].v + 0.5 * (p_[i].a + a) * time_step_;
 
-        // TODO: (обработка столкновений частиц и планет) не совсем правда, вынести в CollisionsSolver
-        for (auto &p: planets_) {
-            const Planet& planet = p.second;
-
-            double dist = point_to_segment_dist(
-                p_[i].pos, 
-                new_pos, 
-                planet.pos
-            );
-
-            if (planet.r >= dist) {
-                double r = glm::distance(p_[i].pos, planet.pos);
-                glm::dvec2 n = glm::normalize(planet.pos - p_[i].pos);
-
-                new_v += 2 * (-glm::dot(n, new_v)) * n;
-                new_pos = p_[i].pos + new_v * time_step_ + 0.5 * p_[i].a * (time_step_ * time_step_);
-                a = glm::dvec2(0);
-            }
-        }
-
         new_p_[i] = { new_pos, p_[i].m, new_v, a };
     }
 
-    p_ = new_p_;
+    return new_p_;
 }
 
 void Model::next_step() {
@@ -308,8 +276,18 @@ void Model::next_step() {
         step_counter_++;
     }
 
-    _planets_next_step(pl_forces);
-    _particles_next_step(pt_forces);
+    if (handle_collisions_) {
+        std::tie(planets_, p_ ) = collisions_solver.handle_collisions(
+            planets_, 
+            _planets_next_step(pl_forces), 
+            p_, 
+            _particles_next_step(pt_forces)
+        );
+    }
+    else {
+        planets_ = _planets_next_step(pl_forces);
+        p_ = _particles_next_step(pt_forces);
+    }
 }
 
 Frame Model::get_frame() {

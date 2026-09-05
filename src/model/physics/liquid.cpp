@@ -11,9 +11,11 @@ double LiquidsSolver::_sph_w_density(double dist) {
     return 4 * pow((1 - (dist * dist) / (p_smoothing_length_ * p_smoothing_length_)), 3) / (PI * p_smoothing_length_ * p_smoothing_length_);
 }
 
-double LiquidsSolver::_sph_w_pressure_grad(double dist) {
-    if (dist >= p_smoothing_length_) return 0;
-    return -30 * pow(1 * (1 - dist / p_smoothing_length_), 2) / (PI * pow(p_smoothing_length_, 3));
+glm::dvec2 LiquidsSolver::_sph_w_pressure_grad(glm::dvec2 r) {
+    double dist = glm::length(r);
+    if (dist >= p_smoothing_length_) return { 0, 0 };
+    glm::dvec2 n = r / dist;
+    return -30 * pow(1 * (1 - dist / p_smoothing_length_), 2) / (PI * pow(p_smoothing_length_, 3)) * n;
 }
 
 double LiquidsSolver::_sph_w_viscosity_laplacian(double dist) {
@@ -60,11 +62,7 @@ glm::dvec2 LiquidsSolver::_sph_particle_pressure_force(int i, const std::vector<
 
     for (int j: neighborhood) {
         if (i == j) continue;
-
-        glm::dvec2 r = p[i].pos - p[j].pos;
-        glm::dvec2 n = glm::normalize(r);
-
-        pressure_force += p[j].m * (pressure[i] + pressure[j]) / (2 * density[j]) * _sph_w_pressure_grad(glm::length(r)) * n;
+        pressure_force += p[j].m * (pressure[i] + pressure[j]) / (2 * density[j]) * _sph_w_pressure_grad(p[i].pos - p[j].pos);
     }
 
     return -pressure_force;
@@ -100,12 +98,11 @@ glm::dvec2 LiquidsSolver::_sph_particle_viscosity_force(
         glm::dvec2 u_ij = p[j].v - p[i].v;
         double proj = glm::dot(u_ij, n) / dist;
 
-        viscosity_force += p[j].m * (DIMS + 2.0) * proj * n * _sph_w_pressure_grad(dist) / density[j];
+        viscosity_force += p[j].m * (DIMS + 2.0) * proj * _sph_w_pressure_grad(r) / density[j];
     }
 
     return p_viscousity_k_ * viscosity_force;
 }
-
 
 std::pair<std::vector<glm::dvec2>, std::vector<glm::dvec2>> LiquidsSolver::calc_forces(const std::vector<Particle> &p) {
     std::vector<glm::dvec2> p_forces(p.size(), { 0.0, 0.0 });
