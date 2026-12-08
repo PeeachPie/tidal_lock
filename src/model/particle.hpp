@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <vector>
 #include <glm/glm.hpp>
 
@@ -8,6 +9,7 @@ struct Particle {
     double m;
     glm::dvec2 v;
     glm::dvec2 a;
+    glm::vec3 color{1.f};
 
     Particle(): pos(0), m(0), v(0), a(0) {};
     Particle(double m): pos(0), m(m), v(0), a(0) {};
@@ -27,6 +29,7 @@ struct Planet: Particle {
 
 struct ParticleFrame {
     glm::dvec2 pos;
+    glm::vec3 color;
 };
 
 struct PlanetFrame {
@@ -34,9 +37,15 @@ struct PlanetFrame {
     double r;
 };
 
+struct AngularVelocities {
+    double orbital;
+    double spin;
+};
+
 struct Frame {
     std::vector<PlanetFrame> planets;
     std::vector<ParticleFrame> particles;
 
     float particle_r;
+    std::optional<AngularVelocities> angular_velocities;
 };

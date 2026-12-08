@@ -78,23 +78,22 @@ private:
     );
 
     std::pair<glm::dmat2, glm::dmat2> _sph_calc_particle_corotated_deformation_grad(
-        int i, 
-        const std::vector<Particle> &p
+        int i,
+        const std::vector<Particle> &p,
+        const glm::dmat2 &F
     );
 
     glm::dmat2 _infinitesimal_strain_tensor(glm::dmat2 deformation_grad);
     glm::dmat2 _piola_kirchhoff_stress_tensor(glm::dmat2 infinitesimal_strain_tensor);
 
-    glm::dmat2 _sph_calc_particle_velocity_gradient(
+    glm::dmat2 _sph_calc_particle_deformation_grad_rate(
         int i,
-        const std::vector<Particle> &p, 
-        glm::dmat2 R
+        const std::vector<Particle> &p
     );
 
     glm::dvec2 _sph_particle_damping_force(
         int i,
-        const std::vector<glm::dmat2> &damping_stress,
-        const std::vector<glm::dmat2> &rotation
+        const std::vector<glm::dmat2> &damping_stress
     );
 
     std::tuple<std::vector<glm::dmat2>, std::vector<glm::dmat2>, std::vector<glm::dmat2>> 

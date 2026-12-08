@@ -3,6 +3,7 @@
 #include <vector>
 #include <string>
 #include <map>
+#include <optional>
 #include <cmath>
 #include <iostream>
 #include <glm/glm.hpp>
@@ -31,6 +32,19 @@ struct ModelSettings {
     bool debug;
 };
 
+struct Forces {
+    std::vector<glm::dvec2> pressure;
+    std::vector<glm::dvec2> viscosity;
+    std::vector<glm::dvec2> elastic;
+    std::vector<glm::dvec2> damping;
+    std::vector<glm::dvec2> gravity;
+    std::map<std::string, glm::dvec2> planets;
+
+    glm::dvec2 total(std::size_t i) const {
+        return elastic[i] + damping[i] + pressure[i] + viscosity[i] + gravity[i];
+    }
+};
+
 class Model {
 private:
     LiquidsSolver liquids_solver;
@@ -48,9 +62,10 @@ private:
 
     double current_time = 0;
     std::map<std::string, Planet> planets_;
+    std::optional<std::string> satellite_primary_;
     std::vector<Particle> p_;
 
-    double p_r_ = 0.05 * 40;
+    double p_r_ = 0.05 * 60;
 
     std::vector<Particle> initial_p_;
     glm::dvec2 initial_bc_;
@@ -76,9 +91,8 @@ private:
     void _add_particle(Particle particle);
     void _add_water_to_planet(const Planet& planet, double m, double h, double d);
 
-    std::map<std::string, Planet> _planets_next_step(const std::map<std::string, glm::dvec2> &forces);
-    std::vector<Particle> _particles_next_step(const std::vector<glm::dvec2> &forces);
+    Forces _calc_forces(const std::vector<Particle> &particles, const std::map<std::string, Planet> &planets);
 
     glm::dvec2 _get_barycenter();
-    std::pair<double, double> _get_angular_velocity(glm::dvec2 satellite_bc, std::string planet_name);
+    std::optional<AngularVelocities> _get_angular_velocity(glm::dvec2 satellite_bc) const;
 };

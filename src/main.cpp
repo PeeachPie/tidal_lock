@@ -22,8 +22,8 @@ const double BARNES_HUT_THETA = 0.5;   // 0.0-1.0 Чем ближе к 0.0, те
 
 const double TIME_DELTA = 1; // шаг симуляции в секундах
 
-const double SCALE           = MOON_EARTH_DIST / 8; // начальное приближение камеры
-const double SATELLITE_SCALE = 100;                 // увеличение спутника при отрисовке
+const double SCALE           = MOON_EARTH_DIST / 6; // начальное приближение камеры
+const double SATELLITE_SCALE = 150;                 // увеличение спутника при отрисовке
 
 const bool HANDLE_COLLISIONS = false; // обработка столкновений частиц и планет (для жидкостных приливов)
 

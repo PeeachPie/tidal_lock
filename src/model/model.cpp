@@ -1,5 +1,8 @@
 #include "model.hpp"
 
+#include <limits>
+#include <utility>
+
 Model::Model(ModelSettings &settings):
     liquids_solver{settings.liquids_settings},
     elastic_solids_solver{settings.elastic_solids_settings},
@@ -29,30 +32,44 @@ glm::dvec2 Model::_get_barycenter() {
     return s / tm;
 }
 
-std::pair<double, double> Model::_get_angular_velocity(glm::dvec2 satellite_bc, std::string planet_name) {
-    glm::dvec2 v = { 0, 0 };
+std::optional<AngularVelocities> Model::_get_angular_velocity(glm::dvec2 satellite_bc) const {
+    if (!satellite_primary_ || p_.empty()) {
+        return std::nullopt;
+    }
 
-    for (int i = 0; i < p_.size(); i++) {
-        v += p_[i].v;
+    const auto primary = planets_.find(*satellite_primary_);
+    if (primary == planets_.end()) {
+        return std::nullopt;
+    }
+
+    const glm::dvec2 R = satellite_bc - primary->second.pos;
+    const double orbital_radius = glm::length(R);
+    if (orbital_radius == 0.0) {
+        return std::nullopt;
+    }
+
+    glm::dvec2 v = { 0, 0 };
+    for (const Particle& particle : p_) {
+        v += particle.v;
     }
 
     v /= p_.size();
 
     double av = 0.0;
 
-    for (int i = 0; i < p_.size(); i++) {
-        glm::dvec2 r = p_[i].pos - satellite_bc;
+    for (const Particle& particle : p_) {
+        glm::dvec2 r = particle.pos - satellite_bc;
+        if (glm::dot(r, r) == 0.0) continue;
         glm::dvec2 n = glm::normalize(r);
 
-        av += glm::dot({-n.y, n.x }, p_[i].v - v) / glm::length(r);
+        av += glm::dot({-n.y, n.x }, particle.v - v) / glm::length(r);
     }
 
-    glm::dvec2 R = satellite_bc - planets_[planet_name].pos;
     glm::dvec2 N = glm::normalize(R);
 
-    return {
-        av / p_.size(),
-        glm::dot({-N.y, N.x }, v) / glm::length(R)
+    return AngularVelocities{
+        glm::dot({-N.y, N.x }, v) / orbital_radius,
+        av / p_.size()
     };
 }
 
@@ -81,6 +98,13 @@ std::pair<double, double> Model::_get_angular_velocity(glm::dvec2 satellite_bc, 
 //     }
 // }
 
+static glm::vec3 particle_color(const glm::dvec2 &local_pos) {
+    if (local_pos.y >= 0.0) {
+        return local_pos.x >= 0.0 ? glm::vec3{1.f, 0.f, 0.f} : glm::vec3{1.f, 1.f, 0.f};
+    }
+    return local_pos.x >= 0.0 ? glm::vec3{0.f, 1.f, 0.f} : glm::vec3{0.f, 0.f, 1.f};
+}
+
 void Model::_add_water_to_planet(const Planet &planet, double m, double h, double d) {
     std::vector<glm::dvec2> points = gen_hex_ring_points(planet.r, planet.r + h, d);
 
@@ -107,6 +131,7 @@ void Model::_add_water_to_planet(const Planet &planet, double m, double h, doubl
             planet.v + rotation_speed,
             planet.a
         );
+        p.color = particle_color(local_pos);
         _add_particle(p);
     }
 }
@@ -124,7 +149,8 @@ void Model::add_particle_planet(Planet planet, double d) {
 }
 
 void Model::add_particle_satellite(std::string planet_name, const Planet &satellite, double d, double velocity) {
-    const Planet& planet = planets_[planet_name];
+    const Planet& planet = planets_.at(planet_name);
+    satellite_primary_ = planet_name;
 
     double R = glm::distance(planet.pos, satellite.pos);
 
@@ -162,6 +188,7 @@ void Model::add_particle_satellite(std::string planet_name, const Planet &satell
             -G * planet.m * n / (dist * dist)
         );
 
+        p.color = particle_color(local_pos);
         _add_particle(p);
     }
 }
@@ -171,44 +198,25 @@ void Model::_add_particle(Particle particle) {
     p_.push_back(particle);
 }
 
-std::map<std::string, Planet> Model::_planets_next_step(const std::map<std::string, glm::dvec2> &forces) {
-    std::map<std::string, Planet> new_planets_;
+Forces Model::_calc_forces(const std::vector<Particle> &particles, const std::map<std::string, Planet> &planets) {
+    auto [pressure, viscosity] = liquids_solver.calc_forces(particles);
+    auto [elastic, damping] = elastic_solids_solver.calc_forces(particles);
+    auto [gravity, planet_forces] = gravity_solver.calc_forces(particles, planets);
 
-    for (auto &pr: planets_) {
-        if (pr.second.m == 0) continue;
-
-        glm::dvec2 a = forces.at(pr.first) / pr.second.m;
-
-        glm::dvec2 new_pos = pr.second.pos +  pr.second.v * time_step_ + 0.5 *  pr.second.a * (time_step_ * time_step_);
-        glm::dvec2 new_v =  pr.second.v + 0.5 * (pr.second.a + a) * time_step_;
-
-        new_planets_[pr.first] = { 
-            new_pos, 
-            pr.second.r, 
-            pr.second.m, 
-            new_v, 
-            a,
-            pr.second.av
-        };
-    }
-
-    return new_planets_;
+    return {std::move(pressure), std::move(viscosity), std::move(elastic), std::move(damping), std::move(gravity), std::move(planet_forces)};
 }
 
-std::vector<Particle> Model::_particles_next_step(const std::vector<glm::dvec2> &forces) {
-    std::vector<Particle> new_p_(p_.size());
+void predict_motion(Particle &next, const glm::dvec2 &force, double dt) {
+    next.a = force / next.m;
+    const glm::dvec2 v_half = next.v + (0.5 * dt) * next.a;
+    next.pos += dt * v_half;
+    next.v = v_half + (0.5 * dt) * next.a;
+}
 
-    #pragma omp parallel for
-    for (int i = 0; i < p_.size(); i++) {
-        glm::dvec2 a = forces[i] / p_[i].m;
-
-        glm::dvec2 new_pos = p_[i].pos + p_[i].v * time_step_ + 0.5 * p_[i].a * (time_step_ * time_step_);
-        glm::dvec2 new_v = p_[i].v + 0.5 * (p_[i].a + a) * time_step_;
-
-        new_p_[i] = { new_pos, p_[i].m, new_v, a };
-    }
-
-    return new_p_;
+void finish_motion(Particle &next, const Particle &current, const glm::dvec2 &force, double dt) {
+    const glm::dvec2 v_half = current.v + (0.5 * dt) * next.a;
+    next.a = force / next.m;
+    next.v = v_half + (0.5 * dt) * next.a;
 }
 
 void Model::next_step() {
@@ -217,15 +225,7 @@ void Model::next_step() {
         initial_bc_ = _get_barycenter();
     }
 
-    auto [p_forces, v_forces] = liquids_solver.calc_forces(p_);
-    auto [e_forces, ed_forces] = elastic_solids_solver.calc_forces(p_);
-    auto [g_forces, pl_forces] = gravity_solver.calc_forces(p_, planets_);
-
-    std::vector<glm::dvec2> pt_forces(p_.size(), {0.0, 0.0});
-    #pragma omp parallel for
-    for (int i = 0; i < p_.size(); i++) {
-        pt_forces[i] = e_forces[i] + ed_forces[i] + p_forces[i] + v_forces[i] + g_forces[i];
-    }
+    const Forces current_forces = _calc_forces(p_, planets_);
 
     // логирование
     if (debug_) {
@@ -235,12 +235,12 @@ void Model::next_step() {
         double ed_a = 0.0;
         double g_a = 0.0;
 
-        for (int i = 0; i < p_.size(); i++) {
-            p_a += glm::length(p_forces[i]);
-            v_a += glm::length(v_forces[i]);
-            e_a += glm::length(e_forces[i]);
-            ed_a += glm::length(ed_forces[i]);
-            g_a += glm::length(g_forces[i]);
+        for (std::size_t i = 0; i < p_.size(); i++) {
+            p_a += glm::length(current_forces.pressure[i]);
+            v_a += glm::length(current_forces.viscosity[i]);
+            e_a += glm::length(current_forces.elastic[i]);
+            ed_a += glm::length(current_forces.damping[i]);
+            g_a += glm::length(current_forces.gravity[i]);
         }
         p_a /= p_.size();
         v_a /= p_.size();
@@ -249,7 +249,8 @@ void Model::next_step() {
         g_a /= p_.size();
 
         glm::dvec2 bc = _get_barycenter();
-        auto [ s_own_av, s_av ] = _get_angular_velocity(bc, "Нептун");
+        const double unavailable = std::numeric_limits<double>::quiet_NaN();
+        const AngularVelocities speeds = _get_angular_velocity(bc).value_or(AngularVelocities{unavailable, unavailable});
 
         std::cout 
             << "p=" << p_a << ' ' 
@@ -258,7 +259,7 @@ void Model::next_step() {
             << "ed=" << ed_a << ' ' 
             << "g=" << g_a << std::endl;
 
-        std::cout << "own_angular_velocity=" << s_own_av << ' ' << "angular_velocity=" << s_av << std::endl;
+        std::cout << "own_angular_velocity=" << speeds.spin << ' ' << "angular_velocity=" << speeds.orbital << std::endl;
 
         if (!debug_csv_.is_open()) {
             debug_csv_.open("debug_log.csv");
@@ -270,23 +271,45 @@ void Model::next_step() {
                 << e_a << ','
                 << ed_a << ','
                 << g_a << ','
-                << s_own_av << ','
-                << s_av << '\n';
+                << speeds.spin << ','
+                << speeds.orbital << '\n';
         debug_csv_.flush();
         step_counter_++;
     }
 
-    if (handle_collisions_) {
-        std::tie(planets_, p_ ) = collisions_solver.handle_collisions(
-            planets_, 
-            _planets_next_step(pl_forces), 
-            p_, 
-            _particles_next_step(pt_forces)
-        );
+    std::map<std::string, Planet> next_planets;
+    for (const auto& [name, planet] : planets_) {
+        if (planet.m == 0.0) continue;
+        Planet next = planet;
+        predict_motion(next, current_forces.planets.at(name), time_step_);
+        next_planets.emplace(name, next);
+    }
+
+    std::vector<Particle> next_particles(p_.size());
+    #pragma omp parallel for
+    for (std::size_t i = 0; i < p_.size(); i++) {
+        next_particles[i] = p_[i];
+        predict_motion(next_particles[i], current_forces.total(i), time_step_);
+    }
+
+    const Forces next_forces = _calc_forces(next_particles, next_planets);
+
+    for (auto& [name, planet] : next_planets) {
+        finish_motion(planet, planets_.at(name), next_forces.planets.at(name), time_step_);
+    }
+
+    #pragma omp parallel for
+    for (std::size_t i = 0; i < p_.size(); i++) {
+        finish_motion(next_particles[i], p_[i], next_forces.total(i), time_step_);
+    }
+
+    if (handle_collisions_ && !planets_.empty()) {
+        std::tie(planets_, p_) = collisions_solver.handle_collisions(
+            planets_, next_planets, p_, next_particles);
     }
     else {
-        planets_ = _planets_next_step(pl_forces);
-        p_ = _particles_next_step(pt_forces);
+        planets_ = std::move(next_planets);
+        p_ = std::move(next_particles);
     }
 }
 
@@ -295,7 +318,7 @@ Frame Model::get_frame() {
 
     frame.particle_r = p_r_;
 
-    for (auto &p: planets_) {
+    for (const std::pair<const std::string, Planet>& p : planets_) {
         frame.planets.push_back(
             { 
                 p.second.pos / scale_, 
@@ -305,6 +328,7 @@ Frame Model::get_frame() {
     }
 
     glm::dvec2 bc = _get_barycenter();
+    frame.angular_velocities = _get_angular_velocity(bc);
 
     for (int i = 0; i < p_.size(); i++) {
         glm::dvec2 r = p_[i].pos - bc;
@@ -312,7 +336,7 @@ Frame Model::get_frame() {
 
         // TODO: визуальное усиление деформаций (нужно посчитать угол поворота относительно init)
         frame.particles.push_back(
-            { ((r0 + 1.0 * (r - r0)) * planet_scale_ + bc) / scale_ }
+            { ((r0 + 1.0 * (r - r0)) * planet_scale_ + bc) / scale_, p_[i].color }
         );
     }
 

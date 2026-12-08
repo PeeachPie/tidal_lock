@@ -58,6 +58,7 @@ CollisionsSolver::handle_collisions(
                 glm::dvec2 new_v = rel_v_reflected + cur_pl.at(pl.first).v;
 
                 p[i] = { new_pos, prev_p[i].m, new_v, glm::dvec2(0) };
+                p[i].color = cur_p[i].color;
             }
             else {
                 p[i] = cur_p[i];

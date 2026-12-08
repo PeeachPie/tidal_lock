@@ -123,8 +123,7 @@ glm::dmat2 ElasticSolidsSolver::_sph_calc_particle_deformation_grad(int i, const
 }
 
 std::pair<glm::dmat2, glm::dmat2> 
-ElasticSolidsSolver::_sph_calc_particle_corotated_deformation_grad(int i, const std::vector<Particle> &p) {
-    glm::dmat2 F = _sph_calc_particle_deformation_grad(i, p);
+ElasticSolidsSolver::_sph_calc_particle_corotated_deformation_grad(int i, const std::vector<Particle> &p, const glm::dmat2 &F) {
     glm::dmat2 R = extract_rotation(F);
 
     glm::dmat2 F_corotated(1.0);
@@ -146,27 +145,26 @@ glm::dmat2 ElasticSolidsSolver::_piola_kirchhoff_stress_tensor(glm::dmat2 strain
         (p_bulk_modulus_ - (2.0/3.0) * p_shear_modulus_) * trace(strain_tensor) * glm::dmat2(1.0);
 }
 
-glm::dmat2 ElasticSolidsSolver::_sph_calc_particle_velocity_gradient(int i, const std::vector<Particle> &p, glm::dmat2 R) {
-    glm::dmat2 L(0.0);
+glm::dmat2 ElasticSolidsSolver::_sph_calc_particle_deformation_grad_rate(int i, const std::vector<Particle> &p) {
+    glm::dmat2 F_dot(0.0);
     for (int j : initial_neighborhoods_[i]) {
         if (i == j) continue;
         glm::dvec2 v_ij = p[j].v - p[i].v;
-        L += tensor_product(rest_volumes_[j] * v_ij, R * precalc_grads_[i].at(j));
+        F_dot += tensor_product(rest_volumes_[j] * v_ij, precalc_grads_[i].at(j));
     }
-    return L;
+    return F_dot;
 }
 
 glm::dvec2 ElasticSolidsSolver::_sph_particle_damping_force(
     int i,
-    const std::vector<glm::dmat2> &damping_stress,
-    const std::vector<glm::dmat2> &rotation
+    const std::vector<glm::dmat2> &damping_stress
 ) {
     glm::dvec2 damping_force(0.0, 0.0);
 
     for (int j : initial_neighborhoods_[i]) {
         damping_force += rest_volumes_[i] * rest_volumes_[j] * (
-            damping_stress[i] * rotation[i] * precalc_grads_[i].at(j) -
-            damping_stress[j] * rotation[j] * precalc_grads_[j].at(i)
+            damping_stress[i] * precalc_grads_[i].at(j) -
+            damping_stress[j] * precalc_grads_[j].at(i)
         );
     }
 
@@ -181,13 +179,15 @@ ElasticSolidsSolver::_sph_calc_stress_tensors(const std::vector<Particle> &p) {
 
     #pragma omp parallel for
     for (int i = 0; i < p.size(); i++) {
-        auto [F_corotated, Ri] = _sph_calc_particle_corotated_deformation_grad(i, p);
+        glm::dmat2 F = _sph_calc_particle_deformation_grad(i, p);
+        auto [F_corotated, Ri] = _sph_calc_particle_corotated_deformation_grad(i, p, F);
 
         glm::dmat2 e = _infinitesimal_strain_tensor(F_corotated);
         P_elastic[i] = _piola_kirchhoff_stress_tensor(e);
 
-        glm::dmat2 L = _sph_calc_particle_velocity_gradient(i, p, Ri);
-        P_damping[i] = p_eta_damping_ * 0.5 * (glm::transpose(L) + L);
+        glm::dmat2 F_dot = _sph_calc_particle_deformation_grad_rate(i, p);
+        glm::dmat2 A = glm::transpose(F) * F_dot;
+        P_damping[i] = p_eta_damping_ * F * (0.5 * (A + glm::transpose(A)));
 
         R[i] = Ri;
     }
@@ -242,7 +242,7 @@ ElasticSolidsSolver::calc_forces(const std::vector<Particle> &p) {
         #pragma omp parallel for
         for (int i = 0; i < p.size(); i++) {
             elastic_forces[i] = _sph_particle_elastic_force(i, P_elastic, R);
-            damping_forces[i] = _sph_particle_damping_force(i, P_damping, R);
+            damping_forces[i] = _sph_particle_damping_force(i, P_damping);
         }
     }
 
